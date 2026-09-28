@@ -131,7 +131,7 @@ def root():
         "version": "1.0.0",
         "student": "Student A",
         "role": "Asset Performance Analytics",
-        "github": "https://github.com/aryan-goel/crypto-asset-performance-api",
+        "github": "https://github.com/16aryan/36120-26SP-AT3-Group06-StudentA-26040826-api",
         "supported_tokens": SUPPORTED_TOKENS,
         "endpoints": [
             "/",

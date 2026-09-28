@@ -44,7 +44,7 @@ This FastAPI microservice serves real-time predictions and engineered features f
   "version": "1.0.0",
   "student": "Student A",
   "role": "Asset Performance Analytics",
-  "github": "https://github.com/16aryan/36120-26SP-AT3-Group06-StudentA-api",
+  "github": "https://github.com/16aryan/36120-26SP-AT3-Group06-StudentA-26040826-api",
   "supported_tokens": ["BTC", "ETH", "XRP", "SOL", "DOGE", "XMR", "XLM", "TRX"],
   "endpoints": [
     "/",
@@ -135,8 +135,8 @@ This FastAPI microservice serves real-time predictions and engineered features f
 
 ### 1. Clone & Set Up Environment
 ```bash
-git clone https://github.com/16aryan/36120-26SP-AT3-Group06-StudentA-api.git
-cd 36120-26SP-AT3-Group06-StudentA-api
+git clone https://github.com/16aryan/36120-26SP-AT3-Group06-StudentA-26040826-api.git
+cd 36120-26SP-AT3-Group06-StudentA-26040826-api
 pip install -r requirements.txt
 ```
 
@@ -157,7 +157,7 @@ Interactive Swagger API documentation is available at: `http://localhost:8000/do
 
 1. Log in to [Render Dashboard](https://dashboard.render.com/).
 2. Click **New +** -> **Web Service**.
-3. Connect your repository: `16aryan/36120-26SP-AT3-Group06-StudentA-api`.
+3. Connect your repository: `16aryan/36120-26SP-AT3-Group06-StudentA-26040826-api`.
 4. Configure service settings:
    - **Name:** `student-a-asset-performance-api`
    - **Environment:** `Python 3`
