@@ -70,6 +70,9 @@ def test_predict_endpoint_valid():
     assert data["forecast_horizon"] == 7
     assert data["token"] == "BTC"
     assert "prediction_date" in data
+    assert "feature_sources" in data
+    assert data["feature_sources"]["Return20"] == "owned_student_a"
+    assert "TrendStrength" in data["feature_sources"]
 
 
 def test_predict_endpoint_invalid_horizon():

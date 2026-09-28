@@ -109,6 +109,10 @@ class PredictionResponse(BaseModel):
     prediction_date: str = Field(..., description="Date of forecast generation (YYYY-MM-DD)")
     model_used: str = "XGBoost Regressor"
     token: str
+    feature_sources: Optional[Dict[str, str]] = Field(
+        default=None,
+        description="Source provenance of input features (peer API or resilient local fallback)",
+    )
 
 
 class FeaturesResponse(BaseModel):
@@ -116,6 +120,33 @@ class FeaturesResponse(BaseModel):
     date: str
     features: Dict[str, Optional[float]]
     owner: str = "Student A"
+
+
+# Configurable Peer API Base URLs via Environment Variables
+STUDENT_B_API_URL = os.getenv("STUDENT_B_API_URL", "").rstrip("/")
+STUDENT_C_API_URL = os.getenv("STUDENT_C_API_URL", "").rstrip("/")
+STUDENT_D_API_URL = os.getenv("STUDENT_D_API_URL", "").rstrip("/")
+
+
+def fetch_peer_feature(api_base_url: str, token: str, feature_key: str, timeout: float = 2.0) -> Optional[float]:
+    """Attempt to retrieve an engineered feature from a peer FastAPI service.
+
+    Returns the feature value if successful, or None if unavailable or timed out.
+    """
+    if not api_base_url:
+        return None
+    url = f"{api_base_url}/features"
+    try:
+        resp = requests.post(url, json={"token": token}, timeout=timeout)
+        if resp.status_code == 200:
+            data = resp.json()
+            val = data.get("features", {}).get(feature_key)
+            if val is not None:
+                logger.info("Successfully fetched %s from peer API: %s", feature_key, api_base_url)
+                return float(val)
+    except Exception as exc:
+        logger.warning("Peer API call to %s failed (%s). Gracefully falling back to local calculation.", url, exc)
+    return None
 
 
 # ---------------------------------------------------------
@@ -140,6 +171,11 @@ def root():
             "/predict",
             "/model-metadata",
         ],
+        "peer_apis_configured": {
+            "student_b": bool(STUDENT_B_API_URL),
+            "student_c": bool(STUDENT_C_API_URL),
+            "student_d": bool(STUDENT_D_API_URL),
+        },
     }
 
 
@@ -195,7 +231,8 @@ def get_features(req: TokenRequest):
 def predict(req: PredictionRequest):
     """Generate 7-day Asset Performance Index prediction for the selected cryptocurrency.
 
-    Leverages XGBoost native missing-value support if peer feature APIs are unavailable.
+    Actively integrates engineered features from peer FastAPI services when available.
+    Leverages XGBoost native missing-value support and local fallback when peer APIs are offline.
     """
     token = req.token.upper()
     if token not in SUPPORTED_TOKENS:
@@ -222,14 +259,47 @@ def predict(req: PredictionRequest):
         )
 
     try:
-        # Ingest latest market data
+        # Ingest latest market data and compute baseline features
         df = get_crypto_data(token=token, force_refresh=False)
         df = compute_student_a_features(df)
-        # Compute peer features locally or attempt remote fallback
         df = compute_peer_features(df)
 
         latest_row = df.iloc[[-1]]
-        features_input = latest_row[STUDENT_A_MODEL_FEATURES]
+
+        # 1. Owned features (Student A)
+        return20 = float(latest_row["Return20"].iloc[0]) if pd.notna(latest_row["Return20"].iloc[0]) else np.nan
+        feature_sources = {"Return20": "owned_student_a"}
+
+        # 2. Peer integration with fallback: Student B (TrendStrength)
+        trend_strength = fetch_peer_feature(STUDENT_B_API_URL, token, "TrendStrength")
+        if trend_strength is not None:
+            feature_sources["TrendStrength"] = "peer_student_b_api"
+        else:
+            trend_strength = float(latest_row["TrendStrength"].iloc[0]) if pd.notna(latest_row["TrendStrength"].iloc[0]) else np.nan
+            feature_sources["TrendStrength"] = "fallback_local_calculation"
+
+        # 3. Peer integration with fallback: Student C (Volatility20)
+        volatility20 = fetch_peer_feature(STUDENT_C_API_URL, token, "Volatility20")
+        if volatility20 is not None:
+            feature_sources["Volatility20"] = "peer_student_c_api"
+        else:
+            volatility20 = float(latest_row["Volatility20"].iloc[0]) if pd.notna(latest_row["Volatility20"].iloc[0]) else np.nan
+            feature_sources["Volatility20"] = "fallback_local_calculation"
+
+        # 4. Peer integration with fallback: Student D (RelativeVolume)
+        relative_volume = fetch_peer_feature(STUDENT_D_API_URL, token, "RelativeVolume")
+        if relative_volume is not None:
+            feature_sources["RelativeVolume"] = "peer_student_d_api"
+        else:
+            relative_volume = float(latest_row["RelativeVolume"].iloc[0]) if pd.notna(latest_row["RelativeVolume"].iloc[0]) else np.nan
+            feature_sources["RelativeVolume"] = "fallback_local_calculation"
+
+        features_input = pd.DataFrame([{
+            "Return20": return20,
+            "TrendStrength": trend_strength,
+            "RelativeVolume": relative_volume,
+            "Volatility20": volatility20,
+        }])
 
         pred_value = float(model.predict(features_input)[0])
         # Bound predicted score in [0, 100]
@@ -241,6 +311,7 @@ def predict(req: PredictionRequest):
             prediction_date=str(latest_row["date"].iloc[0].date()),
             model_used="XGBoost Regressor",
             token=token,
+            feature_sources=feature_sources,
         )
     except Exception as exc:
         logger.error("Inference failure: %s", exc)
