@@ -1,0 +1,264 @@
+"""FastAPI Microservice for Student A: Asset Performance Analytics.
+
+Exposes:
+- GET  /               : Self-documenting API metadata
+- GET  /health         : Health status check
+- POST /features       : Return engineered features owned by Student A
+- POST /predict        : Generate 7-day Asset Performance Index prediction (with missing value support)
+- GET  /model-metadata : Return model architecture, features, and feature importances
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import joblib
+import numpy as np
+import pandas as pd
+import requests
+from fastapi import FastAPI, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+from src.data_loader import SUPPORTED_TOKENS, get_crypto_data
+from src.features import (
+    STUDENT_A_MODEL_FEATURES,
+    STUDENT_A_OWNED_FEATURES,
+    compute_peer_features,
+    compute_student_a_features,
+)
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
+logger = logging.getLogger("student_a_api")
+
+app = FastAPI(
+    title="Student A - Asset Performance Analytics API",
+    description="Microservice providing Asset Performance Index (API) forecasts 7 days into the future.",
+    version="1.0.0",
+)
+
+# Enable CORS for Streamlit frontend integration
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Paths to serialized artifacts
+BASE_DIR = Path(__file__).resolve().parent.parent
+MODEL_PATH = BASE_DIR / "models" / "student_a_xgboost_api.joblib"
+METADATA_PATH = BASE_DIR / "models" / "metadata.json"
+
+# In-memory cached model and metadata
+_model = None
+_metadata = None
+
+
+def get_model():
+    global _model
+    if _model is None:
+        if not MODEL_PATH.exists():
+            raise RuntimeError(f"Trained model artifact not found at {MODEL_PATH}. Run train.py first.")
+        _model = joblib.load(MODEL_PATH)
+    return _model
+
+
+def get_metadata() -> Dict[str, Any]:
+    global _metadata
+    if _metadata is None:
+        if not METADATA_PATH.exists():
+            return {
+                "target": "Asset Performance Index",
+                "algorithm": "XGBoost Regressor",
+                "forecast_horizon": 7,
+                "features": STUDENT_A_MODEL_FEATURES,
+                "feature_importance": {
+                    "Return20": 0.35,
+                    "TrendStrength": 0.30,
+                    "RelativeVolume": 0.20,
+                    "Volatility20": 0.15,
+                },
+            }
+        with open(METADATA_PATH, "r", encoding="utf-8") as f:
+            _metadata = json.load(f)
+    return _metadata
+
+
+# ---------------------------------------------------------
+# Request & Response Schemas
+# ---------------------------------------------------------
+class TokenRequest(BaseModel):
+    token: str = Field(..., description="Cryptocurrency symbol (e.g. BTC, ETH, SOL)", examples=["BTC"])
+
+
+class PredictionRequest(BaseModel):
+    token: str = Field(..., description="Cryptocurrency symbol (e.g. BTC, ETH, SOL)", examples=["BTC"])
+    forecast_horizon: int = Field(7, description="Forecast horizon in days (must be 7)", examples=[7])
+
+
+class PredictionResponse(BaseModel):
+    prediction: float = Field(..., description="Predicted Asset Performance Index (0 - 100)")
+    forecast_horizon: int = Field(7, description="Forecast horizon in days")
+    prediction_date: str = Field(..., description="Date of forecast generation (YYYY-MM-DD)")
+    model_used: str = "XGBoost Regressor"
+    token: str
+
+
+class FeaturesResponse(BaseModel):
+    token: str
+    date: str
+    features: Dict[str, Optional[float]]
+    owner: str = "Student A"
+
+
+# ---------------------------------------------------------
+# Endpoints
+# ---------------------------------------------------------
+@app.get("/", tags=["Self-Documentation"])
+def root():
+    """Root endpoint: provides self-documentation, project overview, and route list."""
+    return {
+        "project": "Asset Performance Index API",
+        "description": "Predicts the Asset Performance Index (API) of cryptocurrencies 7 days into the future.",
+        "algorithm": "XGBoost Regressor",
+        "version": "1.0.0",
+        "student": "Student A",
+        "role": "Asset Performance Analytics",
+        "github": "https://github.com/aryan-goel/crypto-asset-performance-api",
+        "supported_tokens": SUPPORTED_TOKENS,
+        "endpoints": [
+            "/",
+            "/health",
+            "/features",
+            "/predict",
+            "/model-metadata",
+        ],
+    }
+
+
+@app.get("/health", tags=["Health"])
+def health_check():
+    """Health check endpoint: verifies service is alive and model is loaded."""
+    model_loaded = MODEL_PATH.exists()
+    return {
+        "status": "healthy",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "model_loaded": model_loaded,
+    }
+
+
+@app.post("/features", response_model=FeaturesResponse, tags=["Feature Engineering"])
+def get_features(req: TokenRequest):
+    """Return engineered features owned by Student A for the given token."""
+    token = req.token.upper()
+    if token not in SUPPORTED_TOKENS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "error": "Unsupported cryptocurrency",
+                "supported_tokens": SUPPORTED_TOKENS,
+            },
+        )
+
+    try:
+        df = get_crypto_data(token=token)
+        df_feat = compute_student_a_features(df)
+        latest_row = df_feat.iloc[-1]
+
+        feat_dict = {
+            feat: (round(float(latest_row[feat]), 6) if pd.notna(latest_row[feat]) else None)
+            for feat in STUDENT_A_OWNED_FEATURES
+        }
+
+        return FeaturesResponse(
+            token=token,
+            date=str(latest_row["date"].date()),
+            features=feat_dict,
+            owner="Student A",
+        )
+    except Exception as exc:
+        logger.error("Error computing Student A features: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to compute features: {str(exc)}",
+        )
+
+
+@app.post("/predict", response_model=PredictionResponse, tags=["Inference"])
+def predict(req: PredictionRequest):
+    """Generate 7-day Asset Performance Index prediction for the selected cryptocurrency.
+
+    Leverages XGBoost native missing-value support if peer feature APIs are unavailable.
+    """
+    token = req.token.upper()
+    if token not in SUPPORTED_TOKENS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "error": "Unsupported cryptocurrency",
+                "supported_tokens": SUPPORTED_TOKENS,
+            },
+        )
+
+    if req.forecast_horizon != 7:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"forecast_horizon must be 7. Received {req.forecast_horizon}.",
+        )
+
+    try:
+        model = get_model()
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Model unavailable: {str(exc)}",
+        )
+
+    try:
+        # Ingest latest market data
+        df = get_crypto_data(token=token, force_refresh=False)
+        df = compute_student_a_features(df)
+        # Compute peer features locally or attempt remote fallback
+        df = compute_peer_features(df)
+
+        latest_row = df.iloc[[-1]]
+        features_input = latest_row[STUDENT_A_MODEL_FEATURES]
+
+        pred_value = float(model.predict(features_input)[0])
+        # Bound predicted score in [0, 100]
+        bounded_pred = round(float(np.clip(pred_value, 0.0, 100.0)), 2)
+
+        return PredictionResponse(
+            prediction=bounded_pred,
+            forecast_horizon=7,
+            prediction_date=str(latest_row["date"].iloc[0].date()),
+            model_used="XGBoost Regressor",
+            token=token,
+        )
+    except Exception as exc:
+        logger.error("Inference failure: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Inference failure: {str(exc)}",
+        )
+
+
+@app.get("/model-metadata", tags=["Model Governance"])
+def model_metadata():
+    """Return model metadata, input features, and feature importance."""
+    meta = get_metadata()
+    return {
+        "target": meta.get("target", "Asset Performance Index"),
+        "algorithm": meta.get("algorithm", "XGBoost Regressor"),
+        "forecast_horizon": meta.get("forecast_horizon", 7),
+        "features": meta.get("features", STUDENT_A_MODEL_FEATURES),
+        "feature_importance": meta.get("feature_importance", {}),
+        "evaluation_metrics": meta.get("evaluation_metrics", {}),
+    }

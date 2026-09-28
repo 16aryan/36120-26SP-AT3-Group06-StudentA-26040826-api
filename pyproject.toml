@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "student-a-asset-performance-api"
+version = "1.0.0"
+description = "UTS 36120 AT3 - Student A Independent FastAPI Microservice (Asset Performance Analytics)"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi[standard]==0.139.0",
+    "uvicorn==0.50.0",
+    "pydantic>=2.7.0",
+    "pandas==2.2.2",
+    "xgboost==3.3.0",
+    "scikit-learn==1.6.1",
+    "joblib==1.5.3",
+    "requests>=2.32.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

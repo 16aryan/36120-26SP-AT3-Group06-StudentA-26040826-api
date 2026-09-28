@@ -1,0 +1,38 @@
+{
+  "project": "Asset Performance Index API",
+  "description": "Predicts the Asset Performance Index (API) of cryptocurrencies 7 days into the future.",
+  "student": "Student A",
+  "student_id": "26040826",
+  "role": "Asset Performance Analytics",
+  "target": "Asset Performance Index",
+  "target_type": "Regression",
+  "algorithm": "XGBoost Regressor",
+  "forecast_horizon": 7,
+  "features": [
+    "Return20",
+    "TrendStrength",
+    "RelativeVolume",
+    "Volatility20"
+  ],
+  "feature_importance": {
+    "RelativeVolume": 0.0802,
+    "Volatility20": 0.1223,
+    "TrendStrength": 0.3975,
+    "Return20": 0.4
+  },
+  "best_hyperparameters": {
+    "n_estimators": 150,
+    "max_depth": 2,
+    "learning_rate": 0.01819668864915375,
+    "subsample": 0.7,
+    "colsample_bytree": 0.7,
+    "min_child_weight": 7,
+    "reg_alpha": 0.30460185498457537,
+    "reg_lambda": 0.03650634246527053
+  },
+  "evaluation_metrics": {
+    "test_rmse": 13.774,
+    "test_mae": 10.292,
+    "test_r2": 0.3807
+  }
+}
