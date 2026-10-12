@@ -21,8 +21,10 @@ import joblib
 import numpy as np
 import pandas as pd
 import requests
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from src.data_loader import SUPPORTED_TOKENS, get_crypto_data
@@ -41,6 +43,26 @@ app = FastAPI(
     description="Microservice providing Asset Performance Index (API) forecasts 7 days into the future.",
     version="1.0.0",
 )
+
+# Custom exception handlers to match UTS AT3 specification contract:
+# Return {"error": ..., "supported_tokens": [...]} at top level (without 'detail' nesting)
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException):
+    if isinstance(exc.detail, dict):
+        return JSONResponse(status_code=exc.status_code, content=exc.detail)
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"error": str(exc.detail)},
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        content={"error": "Request validation error", "details": exc.errors()},
+    )
+
 
 # Enable CORS for Streamlit frontend integration
 app.add_middleware(
@@ -126,12 +148,16 @@ class FeaturesResponse(BaseModel):
 STUDENT_B_API_URL = os.getenv("STUDENT_B_API_URL", "").rstrip("/")
 STUDENT_C_API_URL = os.getenv("STUDENT_C_API_URL", "").rstrip("/")
 STUDENT_D_API_URL = os.getenv("STUDENT_D_API_URL", "").rstrip("/")
+DEFAULT_PEER_TIMEOUT = float(os.getenv("PEER_API_TIMEOUT", "4.0"))
 
 
-def fetch_peer_feature(api_base_url: str, token: str, feature_key: str, timeout: float = 2.0) -> Optional[float]:
+def fetch_peer_feature(api_base_url: str, token: str, feature_key: str, timeout: float = DEFAULT_PEER_TIMEOUT) -> Optional[float]:
     """Attempt to retrieve an engineered feature from a peer FastAPI service.
 
     Returns the feature value if successful, or None if unavailable or timed out.
+    Note on Render free tier: sleeping instances may take 30-50s to wake up.
+    The timeout ensures live user prediction requests never hang, seamlessly falling
+    back to resilient local calculation with XGBoost missing-value tolerance.
     """
     if not api_base_url:
         return None
@@ -323,10 +349,20 @@ def predict(req: PredictionRequest):
 
 @app.get("/model-metadata", tags=["Model Governance"])
 def model_metadata():
-    """Return model metadata, input features, and feature importance."""
+    """Return model metadata, target description, input features, and feature importance."""
     meta = get_metadata()
+    target_desc = meta.get(
+        "target_description",
+        meta.get(
+            "description",
+            "Continuous composite index (0-100) reflecting 20-day return momentum, trend strength, trading volume participation, and price stability forecasted 7 days into the future (t+7).",
+        ),
+    )
     return {
         "target": meta.get("target", "Asset Performance Index"),
+        "description": target_desc,
+        "target_description": target_desc,
+        "target_type": meta.get("target_type", "Regression"),
         "algorithm": meta.get("algorithm", "XGBoost Regressor"),
         "forecast_horizon": meta.get("forecast_horizon", 7),
         "features": meta.get("features", STUDENT_A_MODEL_FEATURES),

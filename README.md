@@ -4,15 +4,22 @@
 
 ---
 
-## 👤 Student & Group Profile
+## 👥 Group 06 Team Profile
+- **Group:** Group 06 (UTS 36120 Spring 2026)
+- **Student A:** Aryan Goel (ID: `26040826`) – Asset Performance Analytics (Target: API)
+- **Student B:** [Team Member B] (ID: [Student ID B]) – Market Risk Analytics (Target: MRI)
+- **Student C:** [Team Member C] (ID: [Student ID C]) – Trend Detection Analytics (Target: TC)
+- **Student D:** [Team Member D] (ID: [Student ID D]) – Trading Opportunity Analytics (Target: TOR)
+
+### 👤 Student A Microservice Details
 - **Student Name:** Aryan Goel
 - **Student ID:** 26040826
-- **Group:** Group 06
 - **Assigned Role:** Student A – Asset Performance Analytics
 - **Target Variable:** Asset Performance Index (API)
-- **Model Type:** Numerical Regression (Range 0 - 100)
+- **Model Type:** Numerical Regression (Range 0.0 - 100.0)
 - **Algorithm:** XGBoost Regressor (`xgboost==3.3.0`)
 - **Forecast Horizon:** 7 Days Ahead ($t+7$)
+- **Runtime Environment:** Python 3.12.13
 - **Deployment Platform:** Render (Cloud Native Web Service)
 
 ---
@@ -112,6 +119,9 @@ This FastAPI microservice serves real-time predictions and engineered features f
 ```json
 {
   "target": "Asset Performance Index",
+  "description": "Continuous composite index (0-100) combining 20-day return momentum, trend strength, trading volume participation, and price stability forecasted 7 days into the future (t+7).",
+  "target_description": "Continuous composite index (0-100) combining 20-day return momentum, trend strength, trading volume participation, and price stability forecasted 7 days into the future (t+7).",
+  "target_type": "Regression",
   "algorithm": "XGBoost Regressor",
   "forecast_horizon": 7,
   "features": [
@@ -121,10 +131,10 @@ This FastAPI microservice serves real-time predictions and engineered features f
     "Volatility20"
   ],
   "feature_importance": {
-    "Return20": 0.4095,
-    "TrendStrength": 0.4039,
-    "Volatility20": 0.1135,
-    "RelativeVolume": 0.0731
+    "TrendStrength": 0.4107,
+    "Return20": 0.3842,
+    "Volatility20": 0.1195,
+    "RelativeVolume": 0.0856
   }
 }
 ```

@@ -7,7 +7,7 @@ name = "student-a-asset-performance-api"
 version = "1.0.0"
 description = "UTS 36120 AT3 - Student A Independent FastAPI Microservice (Asset Performance Analytics)"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.12.13"
 dependencies = [
     "fastapi[standard]==0.139.0",
     "uvicorn==0.50.0",

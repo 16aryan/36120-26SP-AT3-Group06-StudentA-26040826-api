@@ -10,3 +10,7 @@ venv/
 Thumbs.db
 .idea/
 .vscode/
+.pytest_cache/
+.deepeval/
+*.log
+*.zip

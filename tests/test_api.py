@@ -52,11 +52,13 @@ def test_features_endpoint_valid():
 
 
 def test_features_endpoint_invalid_token():
-    """Verify POST /features rejects unsupported token with 400."""
+    """Verify POST /features rejects unsupported token with 400 and top-level error format."""
     response = client.post("/features", json={"token": "UNKNOWN_COIN"})
     assert response.status_code == 400
     data = response.json()
-    assert "error" in data["detail"]
+    assert "error" in data
+    assert data["error"] == "Unsupported cryptocurrency"
+    assert "supported_tokens" in data
 
 
 def test_predict_endpoint_valid():
@@ -79,20 +81,27 @@ def test_predict_endpoint_invalid_horizon():
     """Verify POST /predict rejects forecast horizon other than 7."""
     response = client.post("/predict", json={"token": "BTC", "forecast_horizon": 14})
     assert response.status_code == 400
+    data = response.json()
+    assert "error" in data
 
 
 def test_predict_endpoint_invalid_token():
-    """Verify POST /predict rejects unsupported token."""
+    """Verify POST /predict rejects unsupported token with top-level error contract."""
     response = client.post("/predict", json={"token": "INVALID", "forecast_horizon": 7})
     assert response.status_code == 400
+    data = response.json()
+    assert data["error"] == "Unsupported cryptocurrency"
+    assert "supported_tokens" in data
 
 
 def test_model_metadata_endpoint():
-    """Verify GET /model-metadata returns required model architecture details."""
+    """Verify GET /model-metadata returns required model architecture and target description."""
     response = client.get("/model-metadata")
     assert response.status_code == 200
     data = response.json()
     assert data["target"] == "Asset Performance Index"
+    assert "description" in data
+    assert "target_description" in data
     assert data["algorithm"] == "XGBoost Regressor"
     assert data["forecast_horizon"] == 7
     assert "features" in data
