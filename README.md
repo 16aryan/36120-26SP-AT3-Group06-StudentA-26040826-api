@@ -2,6 +2,11 @@
 # Assessment Task 3: Cryptocurrency Financial Intelligence Platform
 ## Student A: Asset Performance Analytics Microservice (FastAPI)
 
+[![FastAPI Service CI](https://github.com/16aryan/36120-26SP-AT3-Group06-StudentA-26040826-api/actions/workflows/ci.yml/badge.svg)](https://github.com/16aryan/36120-26SP-AT3-Group06-StudentA-26040826-api/actions/workflows/ci.yml)
+[![Python 3.12](https://img.shields.io/badge/python-3.12.13-blue.svg)](https://www.python.org/downloads/release/python-31213/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.139.0-009688.svg)](https://fastapi.tiangolo.com/)
+[![Render](https://img.shields.io/badge/Render-Deployed-46E3B7.svg)](https://three6120-26sp-at3-group06-studenta.onrender.com)
+
 ---
 
 ## 👤 Student A Profile & Service Details
