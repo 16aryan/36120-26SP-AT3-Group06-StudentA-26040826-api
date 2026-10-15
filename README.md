@@ -180,5 +180,5 @@ Interactive Swagger API documentation is available at: `http://localhost:8000/do
 5. Click **Create Web Service**.
 6. Once deployed, test the live URL:
    ```bash
-   curl -s https://<YOUR-RENDER-URL>.onrender.com/health
+   curl -s https://three6120-26sp-at3-group06-studenta.onrender.com/health
    ```
