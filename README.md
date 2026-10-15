@@ -4,16 +4,10 @@
 
 ---
 
-## 👥 Group 06 Team Profile
-- **Group:** Group 06 (UTS 36120 Spring 2026)
-- **Student A:** Aryan Goel (ID: `26040826`) – Asset Performance Analytics (Target: API)
-- **Student B:** Dhruv Sharma (ID: `25974991`) – Market Risk Analytics (Target: MRI)
-- **Student C:** [Team Member C] (ID: [Student ID C]) – Trend Detection Analytics (Target: TC)
-- **Student D:** [Team Member D] (ID: [Student ID D]) – Trading Opportunity Analytics (Target: TOR)
-
-### 👤 Student A Microservice Details
+## 👤 Student A Profile & Service Details
 - **Student Name:** Aryan Goel
 - **Student ID:** 26040826
+- **Group Number:** Group 06 (UTS 36120 Advanced Machine Learning Applications, Spring 2026)
 - **Assigned Role:** Student A – Asset Performance Analytics
 - **Target Variable:** Asset Performance Index (API)
 - **Model Type:** Numerical Regression (Range 0.0 - 100.0)
@@ -21,6 +15,7 @@
 - **Forecast Horizon:** 7 Days Ahead ($t+7$)
 - **Runtime Environment:** Python 3.12.13
 - **Deployment Platform:** Render (Cloud Native Web Service)
+- **Production API URL:** `https://three6120-26sp-at3-group06-studenta.onrender.com`
 
 ---
 
