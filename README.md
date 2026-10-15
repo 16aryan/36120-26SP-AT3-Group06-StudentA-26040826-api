@@ -9,6 +9,17 @@
 
 ---
 
+> [!TIP]
+> ### 🚀 Live Production API Quick Links (Render)
+> - **Live Base URL:** [https://three6120-26sp-at3-group06-studenta.onrender.com](https://three6120-26sp-at3-group06-studenta.onrender.com)
+> - **Interactive Swagger UI Docs:** [https://three6120-26sp-at3-group06-studenta.onrender.com/docs](https://three6120-26sp-at3-group06-studenta.onrender.com/docs)
+> - **Live Health Check:** [https://three6120-26sp-at3-group06-studenta.onrender.com/health](https://three6120-26sp-at3-group06-studenta.onrender.com/health)
+> - **Model Metadata:** [https://three6120-26sp-at3-group06-studenta.onrender.com/model-metadata](https://three6120-26sp-at3-group06-studenta.onrender.com/model-metadata)
+> 
+> *Note: On Render's free tier, inactive services may take ~30–45 seconds to spin up on initial access.*
+
+---
+
 ## 👤 Student A Profile & Service Details
 - **Student Name:** Aryan Goel
 - **Student ID:** 26040826
@@ -20,7 +31,8 @@
 - **Forecast Horizon:** 7 Days Ahead ($t+7$)
 - **Runtime Environment:** Python 3.12.13
 - **Deployment Platform:** Render (Cloud Native Web Service)
-- **Production API URL:** `https://three6120-26sp-at3-group06-studenta.onrender.com`
+- **Production API URL:** [https://three6120-26sp-at3-group06-studenta.onrender.com](https://three6120-26sp-at3-group06-studenta.onrender.com)
+- **Interactive Documentation:** [https://three6120-26sp-at3-group06-studenta.onrender.com/docs](https://three6120-26sp-at3-group06-studenta.onrender.com/docs)
 
 ---
 
