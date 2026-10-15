@@ -2,6 +2,7 @@
   "project": "Asset Performance Index API",
   "description": "Predicts the Asset Performance Index (API) of cryptocurrencies 7 days into the future.",
   "student": "Student A",
+  "student_name": "Aryan Goel",
   "student_id": "26040826",
   "role": "Asset Performance Analytics",
   "target": "Asset Performance Index",
@@ -15,25 +16,216 @@
     "RelativeVolume",
     "Volatility20"
   ],
+  "owned_features": [
+    "DailyReturn",
+    "Return5",
+    "Return20",
+    "Momentum"
+  ],
   "feature_importance": {
-    "RelativeVolume": 0.0856,
-    "Volatility20": 0.1195,
-    "Return20": 0.3842,
-    "TrendStrength": 0.4107
+    "Return20": 0.3665,
+    "TrendStrength": 0.4574,
+    "RelativeVolume": 0.0969,
+    "Volatility20": 0.0792
   },
   "best_hyperparameters": {
-    "n_estimators": 100,
+    "n_estimators": 150,
     "max_depth": 2,
-    "learning_rate": 0.024269988549327864,
+    "learning_rate": 0.01887458199502646,
     "subsample": 0.6,
-    "colsample_bytree": 0.7,
-    "min_child_weight": 6,
-    "reg_alpha": 0.07145601410710127,
-    "reg_lambda": 0.15547388350067476
+    "colsample_bytree": 0.9,
+    "min_child_weight": 4,
+    "reg_alpha": 0.9627306008360894,
+    "reg_lambda": 0.03122545650002076
+  },
+  "search_space": {
+    "n_estimators": "int [100, 600], step 50 - Capacity of boosted tree ensemble",
+    "max_depth": "int [2, 6] - Tree depth limit to prevent overfitting on noisy crypto prices",
+    "learning_rate": "float [0.008, 0.20], log - Shrinkage step size per gradient descent update",
+    "subsample": "float [0.6, 1.0], step 0.1 - Stochastic row subsampling per boosting round",
+    "colsample_bytree": "float [0.5, 1.0], step 0.1 - Feature subsampling ratio per tree",
+    "min_child_weight": "int [1, 10] - Minimum sum of instance weight in leaf to curb outlier sensitivity",
+    "reg_alpha": "float [1e-3, 10.0], log - L1 regularization encouraging feature weight sparsity",
+    "reg_lambda": "float [1e-3, 10.0], log - L2 regularization penalizing extreme leaf weights"
   },
   "evaluation_metrics": {
-    "test_rmse": 13.7402,
-    "test_mae": 10.2591,
-    "test_r2": 0.3837
+    "validation_comparison": {
+      "Naive Persistence (CurrentAPI)": {
+        "RMSE": 15.6736,
+        "MAE": 12.3902,
+        "R2": 0.086,
+        "Recall_High": 0.4419
+      },
+      "Structural Carry-Forward (CarryAPI)": {
+        "RMSE": 14.2036,
+        "MAE": 10.8267,
+        "R2": 0.2494,
+        "Recall_High": 0.3953
+      },
+      "Ridge Regression (L2)": {
+        "RMSE": 14.1805,
+        "MAE": 11.212,
+        "R2": 0.2519,
+        "Recall_High": 0.0558
+      },
+      "Default XGBoost (Untuned)": {
+        "RMSE": 15.6384,
+        "MAE": 12.3229,
+        "R2": 0.0901,
+        "Recall_High": 0.3674
+      },
+      "Optuna-Tuned XGBoost (Validation Best)": {
+        "RMSE": 13.2977,
+        "MAE": 10.5936,
+        "R2": 0.3421,
+        "Recall_High": 0.2465
+      }
+    },
+    "test_metrics": {
+      "Naive Persistence (CurrentAPI)": {
+        "RMSE": 16.4343,
+        "MAE": 11.7507,
+        "R2": 0.0265,
+        "Recall_High": 0.6544
+      },
+      "Ridge Regression (L2)": {
+        "RMSE": 15.3681,
+        "MAE": 11.1993,
+        "R2": 0.1487,
+        "Recall_High": 0.2508
+      },
+      "Default XGBoost": {
+        "RMSE": 16.9939,
+        "MAE": 12.4558,
+        "R2": -0.0409,
+        "Recall_High": 0.4985
+      },
+      "Optuna-Tuned XGBoost (Production)": {
+        "RMSE": 14.6402,
+        "MAE": 10.4688,
+        "R2": 0.2274,
+        "Recall_High": 0.4679
+      }
+    },
+    "outage_resilience": {
+      "all_peers_up": {
+        "RMSE": 14.6402,
+        "MAE": 10.4688,
+        "R2": 0.2274,
+        "Recall_High": 0.4679
+      },
+      "student_b_down": {
+        "RMSE": 19.2183,
+        "MAE": 16.5384,
+        "R2": -0.3313,
+        "Recall_High": 1.0
+      },
+      "student_c_down": {
+        "RMSE": 15.8142,
+        "MAE": 11.0973,
+        "R2": 0.0986,
+        "Recall_High": 0.3792
+      },
+      "student_d_down": {
+        "RMSE": 14.599,
+        "MAE": 10.58,
+        "R2": 0.2318,
+        "Recall_High": 0.6147
+      },
+      "all_peers_down": {
+        "RMSE": 20.834,
+        "MAE": 18.0406,
+        "R2": -0.5645,
+        "Recall_High": 1.0
+      }
+    }
+  },
+  "sample_prediction": {
+    "token": "BTC",
+    "prediction": 60.57,
+    "forecast_horizon": 7,
+    "date": "2026-10-02"
+  },
+  "data_summary": {
+    "BTC": {
+      "Start Date": "2024-10-20",
+      "End Date": "2026-10-09",
+      "Candles": 720,
+      "Expected Days": 720,
+      "Temporal Gaps": 0,
+      "Duplicate Dates": 0,
+      "Missing Values": 0,
+      "Non-Positive Volume": 0
+    },
+    "DOGE": {
+      "Start Date": "2024-10-20",
+      "End Date": "2026-10-09",
+      "Candles": 720,
+      "Expected Days": 720,
+      "Temporal Gaps": 0,
+      "Duplicate Dates": 0,
+      "Missing Values": 0,
+      "Non-Positive Volume": 0
+    },
+    "ETH": {
+      "Start Date": "2024-10-20",
+      "End Date": "2026-10-09",
+      "Candles": 720,
+      "Expected Days": 720,
+      "Temporal Gaps": 0,
+      "Duplicate Dates": 0,
+      "Missing Values": 0,
+      "Non-Positive Volume": 0
+    },
+    "SOL": {
+      "Start Date": "2024-10-20",
+      "End Date": "2026-10-09",
+      "Candles": 720,
+      "Expected Days": 720,
+      "Temporal Gaps": 0,
+      "Duplicate Dates": 0,
+      "Missing Values": 0,
+      "Non-Positive Volume": 0
+    },
+    "TRX": {
+      "Start Date": "2024-10-20",
+      "End Date": "2026-10-09",
+      "Candles": 720,
+      "Expected Days": 720,
+      "Temporal Gaps": 0,
+      "Duplicate Dates": 0,
+      "Missing Values": 0,
+      "Non-Positive Volume": 0
+    },
+    "XLM": {
+      "Start Date": "2024-10-20",
+      "End Date": "2026-10-09",
+      "Candles": 720,
+      "Expected Days": 720,
+      "Temporal Gaps": 0,
+      "Duplicate Dates": 0,
+      "Missing Values": 0,
+      "Non-Positive Volume": 0
+    },
+    "XMR": {
+      "Start Date": "2024-10-20",
+      "End Date": "2026-10-09",
+      "Candles": 720,
+      "Expected Days": 720,
+      "Temporal Gaps": 0,
+      "Duplicate Dates": 0,
+      "Missing Values": 0,
+      "Non-Positive Volume": 0
+    },
+    "XRP": {
+      "Start Date": "2024-10-20",
+      "End Date": "2026-10-09",
+      "Candles": 720,
+      "Expected Days": 720,
+      "Temporal Gaps": 0,
+      "Duplicate Dates": 0,
+      "Missing Values": 0,
+      "Non-Positive Volume": 0
+    }
   }
 }
