@@ -108,3 +108,22 @@ def test_model_metadata_endpoint():
     assert "feature_importance" in data
     assert "Return20" in data["feature_importance"]
     assert "TrendStrength" in data["feature_importance"]
+
+
+def test_not_found_404_error_format():
+    """Verify 404 errors adhere to top-level error contract (no nested detail)."""
+    response = client.get("/nonexistent-endpoint")
+    assert response.status_code == 404
+    data = response.json()
+    assert "error" in data
+    assert data["error"] == "Not Found"
+
+
+def test_method_not_allowed_405_error_format():
+    """Verify 405 errors adhere to top-level error contract (no nested detail)."""
+    response = client.post("/health")
+    assert response.status_code == 405
+    data = response.json()
+    assert "error" in data
+    assert data["error"] == "Method Not Allowed"
+

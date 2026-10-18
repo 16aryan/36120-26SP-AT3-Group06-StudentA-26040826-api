@@ -10,6 +10,7 @@ Exposes:
 
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import logging
 import os
@@ -26,6 +27,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from src.data_loader import SUPPORTED_TOKENS, get_crypto_data
 from src.features import (
@@ -46,8 +48,9 @@ app = FastAPI(
 
 # Custom exception handlers to match UTS AT3 specification contract:
 # Return {"error": ..., "supported_tokens": [...]} at top level (without 'detail' nesting)
-@app.exception_handler(HTTPException)
-async def http_exception_handler(request: Request, exc: HTTPException):
+# Intercepts both FastAPI and Starlette HTTP exceptions (including 404 and 405)
+@app.exception_handler(StarletteHTTPException)
+async def http_exception_handler(request: Request, exc: StarletteHTTPException):
     if isinstance(exc.detail, dict):
         return JSONResponse(status_code=exc.status_code, content=exc.detail)
     return JSONResponse(
@@ -245,6 +248,12 @@ def get_features(req: TokenRequest):
             features=feat_dict,
             owner="Student A",
         )
+    except ConnectionError as exc:
+        logger.error("Market data feed unavailable for %s: %s", token, exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Market data feed unavailable: {str(exc)}",
+        )
     except Exception as exc:
         logger.error("Error computing Student A features: %s", exc)
         raise HTTPException(
@@ -296,35 +305,51 @@ def predict(req: PredictionRequest):
         return20 = float(latest_row["Return20"].iloc[0]) if pd.notna(latest_row["Return20"].iloc[0]) else np.nan
         feature_sources = {"Return20": "owned_student_a"}
 
-        # 2. Peer integration with fallback: Student B (TrendStrength)
-        trend_strength = fetch_peer_feature(STUDENT_B_API_URL, token, "TrendStrength")
-        if trend_strength is not None:
-            feature_sources["TrendStrength"] = "peer_student_b_api"
-        else:
-            trend_strength = float(latest_row["TrendStrength"].iloc[0]) if pd.notna(latest_row["TrendStrength"].iloc[0]) else np.nan
-            feature_sources["TrendStrength"] = "fallback_local_calculation"
+        # Fetch peer features concurrently in parallel threads (worst-case ~4s timeout total)
+        peer_configs = [
+            ("TrendStrength", STUDENT_B_API_URL, "TrendStrength", "peer_student_b_api"),
+            ("Volatility20", STUDENT_C_API_URL, "Volatility20", "peer_student_c_api"),
+            ("RelativeVolume", STUDENT_D_API_URL, "RelativeVolume", "peer_student_d_api"),
+        ]
 
-        # 3. Peer integration with fallback: Student C (Volatility20)
-        volatility20 = fetch_peer_feature(STUDENT_C_API_URL, token, "Volatility20")
-        if volatility20 is not None:
-            feature_sources["Volatility20"] = "peer_student_c_api"
-        else:
-            volatility20 = float(latest_row["Volatility20"].iloc[0]) if pd.notna(latest_row["Volatility20"].iloc[0]) else np.nan
-            feature_sources["Volatility20"] = "fallback_local_calculation"
+        peer_results: Dict[str, Optional[float]] = {}
+        active_calls = {
+            feat_key: (url, req_key, prov_label)
+            for feat_key, url, req_key, prov_label in peer_configs
+            if url
+        }
 
-        # 4. Peer integration with fallback: Student D (RelativeVolume)
-        relative_volume = fetch_peer_feature(STUDENT_D_API_URL, token, "RelativeVolume")
-        if relative_volume is not None:
-            feature_sources["RelativeVolume"] = "peer_student_d_api"
-        else:
-            relative_volume = float(latest_row["RelativeVolume"].iloc[0]) if pd.notna(latest_row["RelativeVolume"].iloc[0]) else np.nan
-            feature_sources["RelativeVolume"] = "fallback_local_calculation"
+        if active_calls:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=len(active_calls)) as executor:
+                future_map = {
+                    executor.submit(fetch_peer_feature, url, token, req_key): feat_key
+                    for feat_key, (url, req_key, prov_label) in active_calls.items()
+                }
+                for future in concurrent.futures.as_completed(future_map):
+                    f_key = future_map[future]
+                    try:
+                        peer_results[f_key] = future.result()
+                    except Exception as p_exc:
+                        logger.warning("Peer call exception for %s: %s", f_key, p_exc)
+                        peer_results[f_key] = None
+
+        # Assemble peer features with resilient local fallback
+        resolved_features = {}
+        for feat_key, url, req_key, prov_label in peer_configs:
+            val = peer_results.get(feat_key)
+            if val is not None:
+                resolved_features[feat_key] = val
+                feature_sources[feat_key] = prov_label
+            else:
+                fallback_val = float(latest_row[feat_key].iloc[0]) if pd.notna(latest_row[feat_key].iloc[0]) else np.nan
+                resolved_features[feat_key] = fallback_val
+                feature_sources[feat_key] = "fallback_local_calculation"
 
         features_input = pd.DataFrame([{
             "Return20": return20,
-            "TrendStrength": trend_strength,
-            "RelativeVolume": relative_volume,
-            "Volatility20": volatility20,
+            "TrendStrength": resolved_features["TrendStrength"],
+            "RelativeVolume": resolved_features["RelativeVolume"],
+            "Volatility20": resolved_features["Volatility20"],
         }])
 
         pred_value = float(model.predict(features_input)[0])
@@ -338,6 +363,12 @@ def predict(req: PredictionRequest):
             model_used="XGBoost Regressor",
             token=token,
             feature_sources=feature_sources,
+        )
+    except ConnectionError as exc:
+        logger.error("Market data feed unavailable: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Market data feed unavailable: {str(exc)}",
         )
     except Exception as exc:
         logger.error("Inference failure: %s", exc)
