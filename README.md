@@ -40,28 +40,30 @@
 
 ### 1. Owned Features (Exposed via `POST /features`)
 Calculated using backward-looking historical OHLCV candles up to timestamp $t$:
-* **Daily Return:**
-  $$\text{DailyReturn}_t = \frac{\text{Close}_t - \text{Close}_{t-1}}{\text{Close}_{t-1}}$$
-* **5-Day Cumulative Return:**
-  $$\text{Return5}_t = \frac{\text{Close}_t - \text{Close}_{t-5}}{\text{Close}_{t-5}}$$
-* **20-Day Cumulative Return:**
-  $$\text{Return20}_t = \frac{\text{Close}_t - \text{Close}_{t-20}}{\text{Close}_{t-20}}$$
-* **20-Day Price Momentum Indicator:**
-  $$\text{Momentum}_t = \text{Close}_t - \text{Close}_{t-20}$$
+- **Daily Return:**
+  - Formula: `DailyReturn = (Close_t - Close_{t-1}) / Close_{t-1}`
+- **5-Day Cumulative Return:**
+  - Formula: `Return5 = (Close_t - Close_{t-5}) / Close_{t-5}`
+- **20-Day Cumulative Return:**
+  - Formula: `Return20 = (Close_t - Close_{t-20}) / Close_{t-20}`
+- **20-Day Price Momentum Indicator:**
+  - Formula: `Momentum = Close_t - Close_{t-20}`
 
 ### 2. Cross-Service Dependency Architecture
 Student A's production model consumes 4 specific features:
-1. `Return20`: Owned and computed directly by **Student A**
-2. `TrendStrength`: $(\text{SMA}_5 / \text{SMA}_{20}) - 1$ — Owned by **Student B**
-3. `RelativeVolume`: $\text{Volume}_t / \text{SMA}_{20}(\text{Volume})$ — Owned by **Student D**
-4. `Volatility20`: 20-day rolling standard deviation of `DailyReturn` — Owned by **Student C**
+1. `Return20`: Owned and computed directly by **Student A** (`(Close_t - Close_{t-20}) / Close_{t-20}`)
+2. `TrendStrength`: Owned by **Student B** (`(SMA_5 / SMA_20) - 1.0`)
+3. `RelativeVolume`: Owned by **Student D** (`Volume_t / SMA_20(Volume)`)
+4. `Volatility20`: Owned by **Student C** (20-day rolling standard deviation of `DailyReturn`)
 
 ### 3. Target Formulation (Asset Performance Index at $t+7$)
-$$\text{API}_{t+7} = 100 \times \left(0.40 \cdot \text{RS} + 0.30 \cdot \text{TS} + 0.20 \cdot \text{RV} + 0.10 \cdot \text{PS}\right)$$
-* $\text{RS} = \min\left(\max\left(\frac{\text{Return20} + 0.20}{0.40}, 0\right), 1\right)$ *(Return Strength)*
-* $\text{TS} = \min\left(\max\left(\frac{\text{TrendStrength} + 0.10}{0.20}, 0\right), 1\right)$ *(Trend Alignment)*
-* $\text{RV} = \min\left(\max(\text{RelativeVolume}, 0), 2\right) / 2$ *(Volume Participation)*
-* $\text{PS} = 1.0 - \text{Volatility20}$ *(Price Stability Penalty)*
+The composite Asset Performance Index (API) is scaled from 0 to 100:
+- `API = 100 * (0.40 * RS + 0.30 * TS + 0.20 * RV + 0.10 * PS)`
+  - **Return Strength (RS):** `MIN(MAX((Return20 + 0.20) / 0.40, 0), 1)`
+  - **Trend Strength Score (TS):** `MIN(MAX((TrendStrength + 0.10) / 0.20, 0), 1)`
+  - **Relative Volume Score (RV):** `MIN(MAX(RelativeVolume, 0), 2) / 2`
+  - **Price Stability Score (PS):** `1.0 - Volatility20`
+  - **Forecasting Target:** `target_api_t7 = API shifted 7 days into the future (t+7)`
 
 ---
 
