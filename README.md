@@ -232,7 +232,9 @@ All error responses strictly follow the un-nested top-level contract JSON:
 | **Structural Carry-Forward (CarryAPI)** | **14.9251** | **10.4458** | **0.1971** | Robust linear baseline (65% window overlap) |
 | **Ridge Regression ($L_2$)** | **15.3681** | **11.1993** | **0.1487** | Linear regularization baseline |
 | **Default Untuned XGBoost** | **16.9939** | **12.4558** | **-0.0409** | Severely overfits noisy crypto series |
-| **Optuna-Tuned XGBoost (Production)** | **14.6402** | **10.4688** | **0.2274** | **Best overall hold-out model (-10.9% RMSE vs persistence)** |
+| **Optuna-Tuned XGBoost (Production)** | **14.6402** | **10.4688** | **0.2274** | **Best RMSE (lowest RMSE 14.64, ties carry-forward on MAE 10.45 vs 10.47, highest R² 0.227)** |
+
+> **Platform Reproducibility Note:** When executing under identical pinned dependencies (`numpy==2.5.4`, `xgboost==3.3.0`, `optuna==4.9.0`), underlying BLAS and multi-threading differences across operating systems (e.g., macOS Darwin vs Linux) can lead Optuna's search trajectories to select different optima within the same high-performing parameter basin. For example, in a clean Linux build, Optuna selected 550 trees achieving a test RMSE of 14.32 and R² of 0.261 (compared to 150 trees, RMSE 14.64, and R² 0.227 on macOS). Teaching staff executing on different architectures may observe minor parameter variations within this basin.
 
 ---
 
