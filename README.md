@@ -28,7 +28,7 @@
 - **Assigned Role:** Student A – Asset Performance Analytics
 - **Target Variable:** Asset Performance Index (API)
 - **Model Type:** Numerical Regression (Continuous Score: 0.0 – 100.0)
-- **Algorithm:** XGBoost Regressor (`xgboost==3.3.0`, 250 trees, max depth 2)
+- **Algorithm:** XGBoost Regressor (`xgboost==3.3.0`, 150 trees, max depth 2)
 - **Forecast Horizon:** +7 Days Ahead ($t+7$)
 - **Runtime Environment:** Python 3.12.13
 - **Deployment Platform:** Render Cloud Native Web Service
@@ -159,34 +159,40 @@ The composite Asset Performance Index (API) is scaled from 0 to 100:
 #### 5. Model Metadata Endpoint (`GET /model-metadata`)
 ```json
 {
+  "project": "Asset Performance Index API",
+  "description": "Predicts the Asset Performance Index (API) of cryptocurrencies 7 days into the future.",
+  "student": "Student A",
+  "student_name": "Aryan Goel",
+  "student_id": "26040826",
+  "role": "Asset Performance Analytics",
   "target": "Asset Performance Index",
+  "target_type": "Regression",
   "algorithm": "XGBoost Regressor",
   "forecast_horizon": 7,
   "features": ["Return20", "TrendStrength", "RelativeVolume", "Volatility20"],
   "feature_importance": {
-    "Return20": 0.4147,
-    "TrendStrength": 0.3946,
-    "Volatility20": 0.1231,
-    "RelativeVolume": 0.0675
+    "TrendStrength": 0.4574,
+    "Return20": 0.3665,
+    "RelativeVolume": 0.0969,
+    "Volatility20": 0.0792
   },
   "best_hyperparameters": {
-    "n_estimators": 250,
+    "n_estimators": 150,
     "max_depth": 2,
-    "learning_rate": 0.0107,
-    "subsample": 0.9,
-    "colsample_bytree": 0.7,
-    "min_child_weight": 7,
-    "reg_alpha": 0.0689,
-    "reg_lambda": 1.2354
+    "learning_rate": 0.01887,
+    "subsample": 0.6,
+    "colsample_bytree": 0.9,
+    "min_child_weight": 4,
+    "reg_alpha": 0.9627,
+    "reg_lambda": 0.0312
   },
   "evaluation_metrics": {
-    "cross_validation_rmse_mean": 13.3889,
     "test_metrics": {
-      "Naive Persistence": {"RMSE": 14.7752, "MAE": 11.4091, "R2": 0.2874},
-      "Ridge Regression": {"RMSE": 13.8742, "MAE": 10.1379, "R2": 0.3716},
-      "Random Forest": {"RMSE": 13.8146, "MAE": 10.3241, "R2": 0.3770},
-      "Default XGBoost": {"RMSE": 15.4184, "MAE": 11.6636, "R2": 0.2240},
-      "Optuna-Tuned XGBoost (Production)": {"RMSE": 13.8525, "MAE": 10.3522, "R2": 0.3736}
+      "Naive Persistence (CurrentAPI)": {"RMSE": 16.4343, "MAE": 11.7507, "R2": 0.0265},
+      "Structural Carry-Forward (CarryAPI)": {"RMSE": 14.9251, "MAE": 10.4458, "R2": 0.1971},
+      "Ridge Regression (L2)": {"RMSE": 15.3681, "MAE": 11.1993, "R2": 0.1487},
+      "Default XGBoost": {"RMSE": 16.9939, "MAE": 12.4558, "R2": -0.0409},
+      "Optuna-Tuned XGBoost (Production)": {"RMSE": 14.6402, "MAE": 10.4688, "R2": 0.2274}
     }
   }
 }
@@ -218,15 +224,15 @@ All error responses strictly follow the un-nested top-level contract JSON:
 
 ---
 
-## 📊 Empirical Benchmarks (139 Held-Out Test Days)
+## 📊 Empirical Benchmarks (Multi-Token Hold-Out Test Set: 832 Samples)
 
 | Model Architecture | Test RMSE | Test MAE | Test $R^2$ | Outcome vs. Baseline |
 | :--- | :---: | :---: | :---: | :--- |
-| **Naive Persistence Baseline** | **14.7752** | **11.4091** | **0.2874** | Minimum benchmark |
-| **Ridge Regression ($L_2$)** | **13.8742** | **10.1379** | **0.3716** | Lowest MAE |
-| **Random Forest Regressor** | **13.8146** | **10.3241** | **0.3770** | Strong ensemble bagging |
-| **Default Untuned XGBoost** | **15.4184** | **11.6636** | **0.2240** | Overfits on small sample |
-| **Optuna-Tuned XGBoost (Production)** | **13.8525** | **10.3522** | **0.3736** | **+30.0% relative $R^2$ lift over persistence** |
+| **Naive Persistence Baseline (CurrentAPI)** | **16.4343** | **11.7507** | **0.0265** | Minimum persistence benchmark |
+| **Structural Carry-Forward (CarryAPI)** | **14.9251** | **10.4458** | **0.1971** | Robust linear baseline (65% window overlap) |
+| **Ridge Regression ($L_2$)** | **15.3681** | **11.1993** | **0.1487** | Linear regularization baseline |
+| **Default Untuned XGBoost** | **16.9939** | **12.4558** | **-0.0409** | Severely overfits noisy crypto series |
+| **Optuna-Tuned XGBoost (Production)** | **14.6402** | **10.4688** | **0.2274** | **Best overall hold-out model (-10.9% RMSE vs persistence)** |
 
 ---
 
@@ -246,7 +252,7 @@ pip install -r requirements.txt
 ```bash
 pytest tests/ -v
 ```
-*(All 8 automated unit tests pass verifying endpoints, error contracts, and schema validation).*
+*(All 10 automated unit tests pass verifying endpoints, error contracts, and schema validation).*
 
 ### 3. Start Local Development Server
 ```bash
