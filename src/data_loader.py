@@ -12,7 +12,6 @@ import os
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Optional
 
 import pandas as pd
 
@@ -88,7 +87,7 @@ def fetch_kraken_ohlcv(token: str = "BTC", interval_minutes: int = 1440) -> pd.D
 
     if "result" not in data or pair_code not in data["result"]:
         # Handle cases where Kraken returns alternative key
-        keys = [k for k in data.get("result", {}).keys() if k != "last"]
+        keys = [k for k in data.get("result", {}) if k != "last"]
         if not keys:
             raise ValueError(f"Unexpected response structure from Kraken: {data}")
         pair_code = keys[0]
@@ -164,7 +163,7 @@ def get_crypto_data(
     token = token.upper()
 
     now_utc = pd.Timestamp.now(tz="UTC")
-    cached_df: Optional[pd.DataFrame] = None
+    cached_df: pd.DataFrame | None = None
     is_fresh = False
 
     if csv_path.exists():

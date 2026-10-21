@@ -14,9 +14,9 @@ import concurrent.futures
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import joblib
 import numpy as np
@@ -95,7 +95,7 @@ def get_model():
     return _model
 
 
-def get_metadata() -> Dict[str, Any]:
+def get_metadata() -> dict[str, Any]:
     global _metadata
     if _metadata is None:
         if not METADATA_PATH.exists():
@@ -134,7 +134,7 @@ class PredictionResponse(BaseModel):
     prediction_date: str = Field(..., description="Date of forecast generation (YYYY-MM-DD)")
     model_used: str = "XGBoost Regressor"
     token: str
-    feature_sources: Optional[Dict[str, str]] = Field(
+    feature_sources: dict[str, str] | None = Field(
         default=None,
         description="Source provenance of input features (peer API or resilient local fallback)",
     )
@@ -143,7 +143,7 @@ class PredictionResponse(BaseModel):
 class FeaturesResponse(BaseModel):
     token: str
     date: str
-    features: Dict[str, Optional[float]]
+    features: dict[str, float | None]
     owner: str = "Student A"
 
 
@@ -154,7 +154,7 @@ STUDENT_D_API_URL = os.getenv("STUDENT_D_API_URL", "").rstrip("/")
 DEFAULT_PEER_TIMEOUT = float(os.getenv("PEER_API_TIMEOUT", "4.0"))
 
 
-def fetch_peer_feature(api_base_url: str, token: str, feature_key: str, timeout: float = DEFAULT_PEER_TIMEOUT) -> Optional[float]:
+def fetch_peer_feature(api_base_url: str, token: str, feature_key: str, timeout: float = DEFAULT_PEER_TIMEOUT) -> float | None:
     """Attempt to retrieve an engineered feature from a peer FastAPI service.
 
     Returns the feature value if successful, or None if unavailable or timed out.
@@ -214,7 +214,7 @@ def health_check():
     model_loaded = MODEL_PATH.exists()
     return {
         "status": "healthy",
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "model_loaded": model_loaded,
     }
 
@@ -252,13 +252,13 @@ def get_features(req: TokenRequest):
         logger.error("Market data feed unavailable for %s: %s", token, exc)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Market data feed unavailable: {str(exc)}",
+            detail=f"Market data feed unavailable: {exc}",
         )
     except Exception as exc:
         logger.error("Error computing Student A features: %s", exc)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to compute features: {str(exc)}",
+            detail=f"Failed to compute features: {exc}",
         )
 
 
@@ -290,7 +290,7 @@ def predict(req: PredictionRequest):
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Model unavailable: {str(exc)}",
+            detail=f"Model unavailable: {exc}",
         )
 
     try:
@@ -312,7 +312,7 @@ def predict(req: PredictionRequest):
             ("RelativeVolume", STUDENT_D_API_URL, "RelativeVolume", "peer_student_d_api"),
         ]
 
-        peer_results: Dict[str, Optional[float]] = {}
+        peer_results: dict[str, float | None] = {}
         active_calls = {
             feat_key: (url, req_key, prov_label)
             for feat_key, url, req_key, prov_label in peer_configs
@@ -368,13 +368,13 @@ def predict(req: PredictionRequest):
         logger.error("Market data feed unavailable: %s", exc)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Market data feed unavailable: {str(exc)}",
+            detail=f"Market data feed unavailable: {exc}",
         )
     except Exception as exc:
         logger.error("Inference failure: %s", exc)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Inference failure: {str(exc)}",
+            detail=f"Inference failure: {exc}",
         )
 
 
