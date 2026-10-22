@@ -147,10 +147,10 @@ class FeaturesResponse(BaseModel):
     owner: str = "Student A"
 
 
-# Configurable Peer API Base URLs via Environment Variables
-STUDENT_B_API_URL = os.getenv("STUDENT_B_API_URL", "").rstrip("/")
-STUDENT_C_API_URL = os.getenv("STUDENT_C_API_URL", "").rstrip("/")
-STUDENT_D_API_URL = os.getenv("STUDENT_D_API_URL", "").rstrip("/")
+# Configurable Peer API Base URLs via Environment Variables (with working Render defaults)
+STUDENT_B_API_URL = (os.getenv("STUDENT_B_API_URL") or "https://at3-group06-studentb-mri-api.onrender.com").rstrip("/")
+STUDENT_C_API_URL = (os.getenv("STUDENT_C_API_URL") or "https://three6120-26sp-at3-group06-studentc.onrender.com").rstrip("/")
+STUDENT_D_API_URL = (os.getenv("STUDENT_D_API_URL") or "https://three6120-26sp-at3-group06-studentd.onrender.com").rstrip("/")
 DEFAULT_PEER_TIMEOUT = float(os.getenv("PEER_API_TIMEOUT", "4.0"))
 
 
