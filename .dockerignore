@@ -1,0 +1,11 @@
+.git
+.github
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.coverage
+__pycache__
+*.pyc
+tests
+*.zip
+.DS_Store

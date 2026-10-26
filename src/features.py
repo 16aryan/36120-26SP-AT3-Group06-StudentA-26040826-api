@@ -161,7 +161,7 @@ def build_student_a_dataset(
 
     # Drop warm-up rows (first 25 rows for 20-day rolling calculations)
     # and drop last `forecast_horizon` rows (which do not yet have t+7 ground truth)
-    df_training = df.dropna(subset=STUDENT_A_MODEL_FEATURES + [f"target_api_t{forecast_horizon}"]).copy()
+    df_training = df.dropna(subset=[*STUDENT_A_MODEL_FEATURES, f"target_api_t{forecast_horizon}"]).copy()
     df_training = df_training.reset_index(drop=True)
 
     return df_training, df_latest

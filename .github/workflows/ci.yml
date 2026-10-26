@@ -2,41 +2,55 @@ name: FastAPI Service CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   pull_request:
-    branches: [ main ]
+    branches: [main]
 
 jobs:
-  test:
-    name: Run Automated Test Suite
+  quality:
+    name: Lint, type-check and test (coverage gate 90%)
     runs-on: ubuntu-24.04
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: "pip"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
 
-      - name: Install Dependencies
+      - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
 
-      - name: Execute Pytest Suite
+      - name: Lint (ruff)
         run: |
-          pytest tests/ -v --tb=short
+          ruff check .
+          ruff format --check .
+
+      - name: Type-check (mypy)
+        run: mypy app src
+
+      - name: Tests with coverage
+        run: pytest --cov --cov-report=term-missing --cov-fail-under=90
 
   docker:
-    name: Verify Docker Container Build
+    name: Build image and smoke-test the container
     runs-on: ubuntu-24.04
-    needs: test
+    needs: quality
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Build Docker Image
+      - name: Build image
+        run: docker build -t student-a-api:ci .
+
+      - name: Run container and call /health
         run: |
-          docker build -t student-a-api:latest .
+          docker run -d --name api -p 8000:8000 student-a-api:ci
+          for i in $(seq 1 30); do
+            curl -fs http://localhost:8000/health && exit 0
+            sleep 2
+          done
+          docker logs api
+          exit 1

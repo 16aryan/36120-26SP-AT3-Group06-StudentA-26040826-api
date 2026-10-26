@@ -1,7 +1,14 @@
-"""Data Loader and Dynamic API Ingestion for Cryptocurrency Intelligence Platform.
+"""Dynamic market-data ingestion for the Student A service.
 
-Fetches daily OHLCV cryptocurrency data using public REST APIs (Kraken public API)
-and handles local dataset caching for reproducible experimentation and model training.
+Daily OHLCV candles are fetched from Kraken's public REST API (the brief forbids a static dataset as the
+primary source). A small cache makes the service fast and resilient:
+
+1. an in-memory cache with a short time-to-live (avoids hitting Kraken on every request);
+2. a CSV cache on disk, used while its latest closed candle is at most one day behind;
+3. if Kraken is unreachable, a stale CSV cache is served rather than failing the request.
+
+The candle that is still in progress is always dropped so live inference uses the same closed daily
+candles as training.
 """
 
 from __future__ import annotations
@@ -9,16 +16,17 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 
-# Supported tokens mapped to Kraken pair identifiers
 KRAKEN_PAIR_MAP: dict[str, str] = {
     "BTC": "XXBTZUSD",
     "ETH": "XETHZUSD",
@@ -29,15 +37,33 @@ KRAKEN_PAIR_MAP: dict[str, str] = {
     "XLM": "XXLMZUSD",
     "TRX": "TRXUSD",
 }
-
 SUPPORTED_TOKENS = list(KRAKEN_PAIR_MAP.keys())
+
+DEFAULT_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+MEMORY_TTL_SECONDS = float(os.getenv("DATA_CACHE_TTL_SECONDS", "900"))
+KRAKEN_TIMEOUT_SECONDS = 10
+KRAKEN_ATTEMPTS = 2
+
+_memory_cache: dict[str, tuple[float, pd.DataFrame]] = {}
+_memory_lock = threading.Lock()
+
+
+def clear_memory_cache() -> None:
+    """Empty the in-memory cache (used by tests)."""
+    with _memory_lock:
+        _memory_cache.clear()
+
+
+def normalise_token(token: str) -> str:
+    """Return the upper-case symbol, raising ``ValueError`` for anything that is not a supported coin."""
+    symbol = token.strip().upper()
+    if symbol not in KRAKEN_PAIR_MAP:
+        raise ValueError(f"Token '{symbol}' not supported. Supported tokens: {SUPPORTED_TOKENS}")
+    return symbol
 
 
 def drop_incomplete_candle(df: pd.DataFrame, now: pd.Timestamp | None = None) -> pd.DataFrame:
-    """Drop candle currently in progress so only fully closed UTC daily candles are retained.
-
-    Aligns live inference data ingestion with training preprocessing.
-    """
+    """Keep only fully closed UTC daily candles (a candle is closed one day after its open time)."""
     if df.empty or "date" not in df.columns:
         return df
     df = df.copy()
@@ -54,161 +80,143 @@ def drop_incomplete_candle(df: pd.DataFrame, now: pd.Timestamp | None = None) ->
     return df[df["date"] + pd.Timedelta(days=1) <= now_ts].reset_index(drop=True)
 
 
+def _request_kraken(url: str) -> dict[str, Any]:
+    """GET a Kraken endpoint with a timeout and a retry; raises ``ConnectionError`` on failure."""
+    request = urllib.request.Request(
+        url, headers={"User-Agent": "Mozilla/5.0 (AT3-Financial-Intelligence-Platform/1.0)"}
+    )
+    last_error: Exception | None = None
+    for attempt in range(1, KRAKEN_ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=KRAKEN_TIMEOUT_SECONDS) as resp:
+                payload: dict[str, Any] = json.loads(resp.read().decode("utf-8"))
+            return payload
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            last_error = exc
+            logger.warning("Kraken request failed (attempt %d/%d): %s", attempt, KRAKEN_ATTEMPTS, exc)
+            if attempt < KRAKEN_ATTEMPTS:
+                time.sleep(0.5)
+    raise ConnectionError(f"Kraken API request failed: {last_error}") from last_error
+
+
 def fetch_kraken_ohlcv(token: str = "BTC", interval_minutes: int = 1440) -> pd.DataFrame:
-    """Fetch daily OHLCV candles from Kraken's public REST API.
+    """Fetch daily OHLCV candles for ``token`` and return closed candles only.
 
-    Args:
-        token: Supported cryptocurrency symbol (e.g. BTC, ETH, SOL).
-        interval_minutes: Candle interval in minutes (1440 = 1 day).
-
-    Returns:
-        pd.DataFrame containing columns:
-        ['date', 'open', 'high', 'low', 'close', 'volume', 'token']
+    Columns: ``date`` (UTC), ``open``, ``high``, ``low``, ``close``, ``volume``, ``token``.
     """
-    token = token.upper()
-    if token not in KRAKEN_PAIR_MAP:
-        raise ValueError(f"Token '{token}' not supported. Supported tokens: {SUPPORTED_TOKENS}")
+    symbol = normalise_token(token)
+    pair = KRAKEN_PAIR_MAP[symbol]
+    logger.info("Fetching OHLCV for %s from Kraken", symbol)
+    data = _request_kraken(f"https://api.kraken.com/0/public/OHLC?pair={pair}&interval={interval_minutes}")
 
-    pair_code = KRAKEN_PAIR_MAP[token]
-    url = f"https://api.kraken.com/0/public/OHLC?pair={pair_code}&interval={interval_minutes}"
+    if data.get("error"):
+        raise ConnectionError(f"Kraken reported an error: {data['error']}")
+    result = data.get("result", {})
+    keys = [k for k in result if k != "last"]
+    if not keys:
+        raise ValueError("Unexpected response structure from Kraken (no candle data)")
+    candles = result[pair] if pair in result else result[keys[0]]
 
-    logger.info("Fetching dynamic OHLCV data for %s from Kraken API...", token)
-    req = urllib.request.Request(
-        url,
-        headers={"User-Agent": "Mozilla/5.0 (AT3-Financial-Intelligence-Platform/1.0)"},
-    )
-
-    try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.URLError as exc:
-        logger.error("Failed to fetch data from Kraken: %s", exc)
-        raise ConnectionError(f"Kraken API request failed: {exc}") from exc
-
-    if "result" not in data or pair_code not in data["result"]:
-        # Handle cases where Kraken returns alternative key
-        keys = [k for k in data.get("result", {}) if k != "last"]
-        if not keys:
-            raise ValueError(f"Unexpected response structure from Kraken: {data}")
-        pair_code = keys[0]
-
-    raw_candles = data["result"][pair_code]
-
-    # Kraken candle structure:
-    # [time, open, high, low, close, vwap, volume, count]
-    df = pd.DataFrame(
-        raw_candles,
-        columns=["time", "open", "high", "low", "close", "vwap", "volume", "count"],
-    )
-
+    df = pd.DataFrame(candles, columns=["time", "open", "high", "low", "close", "vwap", "volume", "count"])
     df["date"] = pd.to_datetime(df["time"], unit="s", utc=True)
-    numeric_cols = ["open", "high", "low", "close", "volume"]
-    for col in numeric_cols:
+    for col in ("open", "high", "low", "close", "volume"):
         df[col] = pd.to_numeric(df[col], errors="coerce")
-
-    df["token"] = token
-    df = df[["date", "open", "high", "low", "close", "volume", "token"]]
-    df = df.sort_values("date").reset_index(drop=True)
+    df["token"] = symbol
+    df = df[["date", "open", "high", "low", "close", "volume", "token"]].sort_values("date").reset_index(drop=True)
     df = drop_incomplete_candle(df)
-
-    logger.info("Successfully fetched %d closed daily candles for %s.", len(df), token)
+    logger.info("Fetched %d closed daily candles for %s", len(df), symbol)
     return df
 
 
-def validate_ohlcv_data(df: pd.DataFrame) -> dict[str, any]:
-    """Validate data quality: checks for gaps, duplicates, and non-positive volumes.
-
-    Returns diagnostic summary dictionary.
-    """
-    duplicates = int(df.duplicated(subset=["date"]).sum())
-    missing_vals = df[["open", "high", "low", "close", "volume"]].isna().sum().to_dict()
-    zero_volumes = int((df["volume"] <= 0).sum())
-
-    # Date continuity check (expecting daily frequency)
-    df_sorted = df.sort_values("date").copy()
-    diffs = df_sorted["date"].diff().dropna()
-    expected_delta = pd.Timedelta(days=1)
-    gaps = int((diffs > expected_delta + pd.Timedelta(hours=1)).sum())
-
+def validate_ohlcv_data(df: pd.DataFrame) -> dict[str, Any]:
+    """Data-quality summary: duplicates, gaps in the daily series, missing values and non-positive volumes."""
+    ordered = df.sort_values("date")
+    gaps = int((ordered["date"].diff().dropna() > pd.Timedelta(days=1, hours=1)).sum())
     summary = {
         "total_records": len(df),
         "start_date": str(df["date"].min()),
         "end_date": str(df["date"].max()),
-        "duplicates": duplicates,
+        "duplicates": int(df.duplicated(subset=["date"]).sum()),
         "gaps_in_daily_series": gaps,
-        "missing_values": missing_vals,
-        "zero_or_negative_volumes": zero_volumes,
+        "missing_values": df[["open", "high", "low", "close", "volume"]].isna().sum().to_dict(),
+        "zero_or_negative_volumes": int((df["volume"] <= 0).sum()),
     }
-
-    logger.info("Data Quality Summary: %s", summary)
+    logger.info("Data quality summary: %s", summary)
     return summary
+
+
+def _read_disk_cache(csv_path: Path, now: pd.Timestamp) -> tuple[pd.DataFrame | None, bool]:
+    """Return (closed-candle cache or None, is_fresh)."""
+    if not csv_path.exists():
+        return None, False
+    try:
+        cached = pd.read_csv(csv_path)
+        cached["date"] = pd.to_datetime(cached["date"], utc=True)
+        cached = drop_incomplete_candle(cached, now=now)
+    except (OSError, ValueError, KeyError, pd.errors.ParserError) as exc:
+        logger.warning("Could not read cached CSV at %s: %s", csv_path, exc)
+        return None, False
+    if cached.empty:
+        return None, False
+    age = now - cached["date"].max()
+    return cached, age <= pd.Timedelta(days=2)  # latest closed candle is at most one day behind
+
+
+def _write_disk_cache(df: pd.DataFrame, csv_path: Path) -> None:
+    """Write atomically (temp file then rename) so a concurrent reader never sees a half-written CSV."""
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = csv_path.with_suffix(".csv.tmp")
+    df.to_csv(tmp, index=False)
+    os.replace(tmp, csv_path)
 
 
 def get_crypto_data(
     token: str = "BTC",
-    data_dir: str = "data",
+    data_dir: str | Path | None = None,
     force_refresh: bool = False,
-    max_age_days: float = 1.0,
+    memory_ttl: float | None = None,
 ) -> pd.DataFrame:
-    """Retrieve cryptocurrency data with dynamic freshness check and local disk caching.
+    """Return closed daily candles for ``token`` using the cache hierarchy described in the module docstring."""
+    symbol = normalise_token(token)
+    ttl = MEMORY_TTL_SECONDS if memory_ttl is None else memory_ttl
+    csv_path = Path(data_dir or DEFAULT_DATA_DIR) / f"{symbol.lower()}_daily.csv"
+    cache_key = f"{csv_path}"
 
-    Per UTS 36120 AT3 brief:
-    - Primary: Fetch dynamically from public Kraken REST API.
-    - Expiry/Freshness: Re-fetch whenever cached dataset's latest closed candle is >1 day old.
-    - In-progress candle handling: Drop incomplete daily candle to match training pipeline.
-    - Resilience: Fall back gracefully to local CSV cache during API outages.
-    """
-    os.makedirs(data_dir, exist_ok=True)
-    csv_path = Path(data_dir) / f"{token.lower()}_daily.csv"
-    token = token.upper()
+    if not force_refresh and ttl > 0:
+        with _memory_lock:
+            hit = _memory_cache.get(cache_key)
+        if hit is not None and time.monotonic() - hit[0] < ttl:
+            return hit[1].copy()
 
-    now_utc = pd.Timestamp.now(tz="UTC")
-    cached_df: pd.DataFrame | None = None
-    is_fresh = False
+    now = pd.Timestamp.now(tz="UTC")
+    cached, is_fresh = _read_disk_cache(csv_path, now)
+    if cached is not None and is_fresh and not force_refresh:
+        logger.info("Serving fresh cached dataset for %s (latest candle %s)", symbol, cached["date"].max())
+        _remember(cache_key, cached, ttl)
+        return cached
 
-    if csv_path.exists():
-        try:
-            cached_df = pd.read_csv(csv_path)
-            cached_df["date"] = pd.to_datetime(cached_df["date"], utc=True)
-            cached_df = drop_incomplete_candle(cached_df, now=now_utc)
-            if not cached_df.empty:
-                latest_candle = cached_df["date"].max()
-                age = now_utc - latest_candle
-                if age <= pd.Timedelta(days=max_age_days + 1.0):
-                    is_fresh = True
-        except Exception as exc:
-            logger.warning("Could not read cached CSV at %s: %s", csv_path, exc)
-            cached_df = None
-
-    if is_fresh and not force_refresh and cached_df is not None:
-        logger.info(
-            "Serving fresh cached daily dataset from %s (latest candle: %s)",
-            csv_path,
-            cached_df["date"].max(),
-        )
-        return cached_df
-
-    # Fetch dynamically from Kraken API
     try:
-        df = fetch_kraken_ohlcv(token=token)
-        df.to_csv(csv_path, index=False)
-        logger.info("Cached fresh dataset to %s (records: %d, latest: %s)", csv_path, len(df), df["date"].max())
+        df = fetch_kraken_ohlcv(symbol)
+        _write_disk_cache(df, csv_path)
+        _remember(cache_key, df, ttl)
         return df
-    except Exception as exc:
-        if cached_df is not None and not cached_df.empty:
+    except (ConnectionError, ValueError, OSError) as exc:
+        if cached is not None:
             logger.warning(
-                "Kraken API request failed (%s). Gracefully falling back to cached CSV at %s (latest: %s).",
-                exc,
-                csv_path,
-                cached_df["date"].max(),
+                "Kraken unavailable (%s); serving stale cache for %s (latest %s)", exc, symbol, cached["date"].max()
             )
-            return cached_df
-        logger.error("Kraken API request failed and no local cache available for %s: %s", token, exc)
-        raise ConnectionError(f"Kraken API unavailable and no local cache exists for {token}: {exc}") from exc
+            return cached
+        raise ConnectionError(f"Kraken API unavailable and no local cache exists for {symbol}: {exc}") from exc
+
+
+def _remember(key: str, df: pd.DataFrame, ttl: float) -> None:
+    if ttl > 0:
+        with _memory_lock:
+            _memory_cache[key] = (time.monotonic(), df.copy())
 
 
 if __name__ == "__main__":
-    df_btc = get_crypto_data("BTC")
-    validate_ohlcv_data(df_btc)
-    print(df_btc.tail())
-
+    logging.basicConfig(level=logging.INFO)
+    frame = get_crypto_data("BTC")
+    validate_ohlcv_data(frame)
+    print(frame.tail())

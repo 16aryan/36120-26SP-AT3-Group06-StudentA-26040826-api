@@ -201,26 +201,28 @@ The composite Asset Performance Index (API) is scaled from 0 to 100:
 ---
 
 ### Contract-Compliant Error Handling
-All error responses strictly follow the un-nested top-level contract JSON:
-* **Unsupported Cryptocurrency (HTTP 400 Bad Request):**
-  ```json
-  {
-    "error": "Unsupported cryptocurrency",
-    "supported_tokens": ["BTC", "ETH", "XRP", "SOL", "DOGE", "XMR", "XLM", "TRX"]
-  }
-  ```
-* **Invalid Forecast Horizon (HTTP 400 Bad Request):**
-  ```json
-  {
-    "error": "forecast_horizon must be 7. Received 30."
-  }
-  ```
+Every error is a JSON body with a **top-level** `error` key (no FastAPI `detail` nesting), including 404 and 405.
+
+| Situation | HTTP | Body |
+| :--- | :---: | :--- |
+| Unsupported token | 400 | `{"error": "Unsupported cryptocurrency", "supported_tokens": ["BTC", "ETH", ...]}` |
+| Horizon other than 7 | 400 | `{"error": "forecast_horizon must be 7. Received 30.", "supported_forecast_horizons": [7]}` |
+| Malformed body (missing/typed-wrong field, invalid JSON) | 422 | `{"error": "Request validation error", "details": [{"field": "token", "message": "Field required"}]}` |
+| Unknown route / wrong method | 404 / 405 | `{"error": "Not Found"}` / `{"error": "Method Not Allowed"}` |
+| Kraken unreachable and no cache | 503 | `{"error": "Market data feed unavailable"}` |
+| Model artefact missing or inconsistent | 503 | `{"error": "Model unavailable"}` |
+| Unexpected bug | 500 | `{"error": "Internal server error"}` (details are logged, never returned to the client) |
+
+Input handling: the token is trimmed and upper-cased (`" btc "` works), `forecast_horizon` defaults to 7, and `horizon` is accepted as an alias.
 
 ---
 
 ## 🛡️ Resilience & Outage Tolerance
-- **Distributed Microservice Fallback:** When peer services (Students B, C, D) are sleeping or unreachable on Render, the API calls `fetch_peer_feature` with a non-blocking timeout (`PEER_API_TIMEOUT`, default 4.0s). If the peer does not respond within this window, the service seamlessly calculates the feature locally from Kraken OHLCV candles without failing the request.
-- **Provenance Transparency:** The response field `feature_sources` explicitly denotes whether each feature was obtained from the remote peer API or resolved via resilient local fallback.
+- **Peer fallback.** Students B, C and D are called **concurrently** with a short timeout (`PEER_API_TIMEOUT`, default 4 s), so the worst-case wait is one timeout rather than three. A peer that is asleep, slow, returns a non-200 status, malformed JSON, `null`, `NaN`, or an implausible value (for example a negative volatility) is treated as unavailable and the feature is computed locally from Kraken candles. XGBoost's native missing-value routing covers anything still missing.
+- **Provenance.** `feature_sources` states, per input, whether it came from `owned_student_a`, a `peer_student_*_api`, or `fallback_local_calculation`.
+- **Market-data cache hierarchy.** (1) in-memory cache with a 15-minute time-to-live, (2) CSV cache on disk while its latest closed candle is at most one day behind, (3) a stale CSV if Kraken is down. Kraken calls have a 10 s timeout and one retry; the CSV is written atomically so a concurrent reader never sees a partial file. The in-progress daily candle is always dropped so live inference matches training.
+- **Readiness.** The model is loaded and validated at start-up (feature count and order must match the service contract and `metadata.json`). `/health` returns **503 `degraded`** if it cannot be loaded, so Render never routes traffic to a broken instance.
+- **Safe errors and CORS.** Internal exception text is never returned to clients. CORS allows `GET`/`POST` without credentials (origins configurable).
 
 ---
 
@@ -229,12 +231,54 @@ All error responses strictly follow the un-nested top-level contract JSON:
 | Model Architecture | Test RMSE | Test MAE | Test $R^2$ | Outcome vs. Baseline |
 | :--- | :---: | :---: | :---: | :--- |
 | **Naive Persistence Baseline (CurrentAPI)** | **16.4343** | **11.7507** | **0.0265** | Minimum persistence benchmark |
-| **Structural Carry-Forward (CarryAPI)** | **14.9251** | **10.4458** | **0.1971** | Robust linear baseline (65% window overlap) |
+| **Structural Carry-Forward (CarryAPI)** | **14.9251** | **10.4458** | **0.1971** | Structural baseline, no learning (65% window overlap) |
 | **Ridge Regression ($L_2$)** | **15.3681** | **11.1993** | **0.1487** | Linear regularization baseline |
 | **Default Untuned XGBoost** | **16.9939** | **12.4558** | **-0.0409** | Severely overfits noisy crypto series |
 | **Optuna-Tuned XGBoost (Production)** | **14.6402** | **10.4688** | **0.2274** | **Best RMSE (lowest RMSE 14.64, ties carry-forward on MAE 10.45 vs 10.47, highest R² 0.227)** |
 
 > **Platform Reproducibility Note:** When executing under identical pinned dependencies (`numpy==2.5.4`, `xgboost==3.3.0`, `optuna==4.9.0`), underlying BLAS and multi-threading differences across operating systems (e.g., macOS Darwin vs Linux) can lead Optuna's search trajectories to select different optima within the same high-performing parameter basin. For example, in a clean Linux build, Optuna selected 550 trees achieving a test RMSE of 14.32 and R² of 0.261 (compared to 150 trees, RMSE 14.64, and R² 0.227 on macOS). Teaching staff executing on different architectures may observe minor parameter variations within this basin.
+
+---
+
+## 🗂️ Project Structure
+```
+app/
+  main.py              HTTP layer only: routes, error handlers, middleware, start-up
+  config.py            settings from environment variables, constants, peer registry
+  schemas.py           Pydantic request/response models (the public contract)
+  services/
+    model_store.py     loads and validates the XGBoost model and metadata
+    peers.py           concurrent peer-feature client with plausibility checks
+    prediction.py      market data -> features -> peers -> model -> response
+src/
+  data_loader.py       Kraken ingestion, caching and data-quality checks
+  features.py          feature formulas and the Asset Performance Index
+models/                student_a_xgboost_api.joblib, metadata.json
+tests/                 conftest.py + test_api / test_peers / test_data_loader / test_features / test_model_store
+.github/workflows/     ci.yml (lint, types, tests with coverage gate, Docker build and smoke test)
+```
+
+## ⚙️ Configuration (environment variables, all optional)
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `STUDENT_B_API_URL` / `STUDENT_C_API_URL` / `STUDENT_D_API_URL` | deployed Render URLs | Peer services for TrendStrength / Volatility20 / RelativeVolume |
+| `PEER_API_TIMEOUT` | `4.0` | Seconds to wait for each peer (concurrently) |
+| `DATA_CACHE_TTL_SECONDS` | `900` | In-memory market-data cache lifetime |
+| `CORS_ALLOW_ORIGINS` | `*` | Comma-separated allowed origins |
+| `LOG_LEVEL` | `INFO` | Logging verbosity |
+
+## 🔎 Observability
+Every response carries `X-Request-ID` (echoed if the caller sends one) and `X-Process-Time-ms`; each request is logged as one line with method, path, status, latency and request id, which makes a failed call traceable across Streamlit, this service and Render's logs.
+
+## 🧰 Troubleshooting
+| Symptom | Likely cause and fix |
+| :--- | :--- |
+| First request takes 30–45 s | Render free tier was asleep; retry after it wakes (the Streamlit page shows a waking-up message) |
+| `feature_sources` shows `fallback_local_calculation` | The peer was asleep, slow or returned an implausible value; this is intentional, and the prediction is still valid |
+| `/health` returns 503 `degraded` | Model artefact missing or its features differ from `metadata.json`; check `models/` and the start-up log |
+| `/predict` returns 503 `Market data feed unavailable` | Kraken unreachable and no cached CSV for that coin; retry shortly |
+| `422` on `/predict` | Body must be JSON such as `{"token": "BTC", "forecast_horizon": 7}` |
+| Different Optuna optimum when retraining | Platform-dependent; see the reproducibility note above |
 
 ---
 
@@ -244,17 +288,20 @@ All error responses strictly follow the un-nested top-level contract JSON:
 ```bash
 git clone https://github.com/16aryan/36120-26SP-AT3-Group06-StudentA-26040826-api.git
 cd 36120-26SP-AT3-Group06-StudentA-26040826-api
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
 pip install --upgrade pip
-pip install -r requirements.txt
+pip install -r requirements-dev.txt   # runtime + test/lint tooling (Render installs only requirements.txt)
 ```
 
-### 2. Run Automated Unit Tests
+### 2. Quality Gates (the same commands run in CI)
 ```bash
-pytest tests/ -v
+ruff check . && ruff format --check .      # lint and formatting
+mypy app src                               # static types
+pytest --cov --cov-fail-under=90           # 91 hermetic tests, 95% coverage, no network needed
+pytest -m integration                      # optional: one live call to the real Kraken API
 ```
-*(All 10 automated unit tests pass verifying endpoints, error contracts, and schema validation).*
+The unit tests replace Kraken and the peer services with deterministic fakes, so they pass offline and give the same result on every machine. They cover all five endpoints, the error contract, input normalisation, peer success and every peer failure mode, the cache hierarchy, model-artefact validation and the feature formulas (including a no-look-ahead check).
 
 ### 3. Start Local Development Server
 ```bash
@@ -265,7 +312,8 @@ Interactive Swagger API documentation will be available at: `http://localhost:80
 ### 4. Run via Docker Container
 ```bash
 docker build -t student-a-api .
-docker run -p 8000:8000 student-a-api
+docker run -p 8000:8000 student-a-api          # runs as a non-root user; honours $PORT
+curl -s http://localhost:8000/health
 ```
 
 ---

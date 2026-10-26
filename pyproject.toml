@@ -5,20 +5,61 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "student-a-asset-performance-api"
 version = "1.0.0"
-description = "UTS 36120 AT3 - Student A Independent FastAPI Microservice (Asset Performance Analytics)"
+description = "UTS 36120 AT3 - Student A independent FastAPI microservice (Asset Performance Analytics)"
 readme = "README.md"
-requires-python = ">=3.12.13"
+requires-python = ">=3.12"
 dependencies = [
     "fastapi[standard]==0.139.0",
     "uvicorn==0.50.0",
-    "pydantic>=2.7.0",
+    "pydantic==2.14.1",
     "pandas==2.2.2",
+    "numpy==2.5.4",
     "xgboost==3.3.0",
     "scikit-learn==1.6.1",
     "joblib==1.5.3",
-    "requests>=2.32.0",
+    "requests==2.34.2",
 ]
+
+[project.optional-dependencies]
+dev = [
+    "httpx==0.28.1",
+    "pytest==9.1.1",
+    "pytest-cov==7.1.0",
+    "ruff==0.17.2",
+    "mypy==2.4.0",
+]
+
+[tool.setuptools]
+packages = ["app", "app.services", "src"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+addopts = "-ra -m 'not integration'"
+markers = ["integration: hits the real Kraken API (run with: pytest -m integration)"]
+filterwarnings = [
+    # pandas 2.2.2 (pinned by the brief) emits this when run with NumPy 2.5.x; it is harmless and not from our code
+    "ignore:The 'generic' unit for NumPy timedelta:DeprecationWarning",
+    "ignore:Using `httpx` with `starlette.testclient`:DeprecationWarning",
+]
+
+[tool.coverage.run]
+source = ["app", "src"]
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 90
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "C4", "PT"]
+ignore = ["RUF001", "RUF002", "RUF003"]  # the docs deliberately use typographic characters such as the minus sign
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+warn_unused_ignores = true
+check_untyped_defs = true

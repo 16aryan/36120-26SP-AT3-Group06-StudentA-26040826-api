@@ -10,3 +10,5 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.13
+      # Optional overrides (defaults are the deployed peer services): STUDENT_B_API_URL, STUDENT_C_API_URL,
+      # STUDENT_D_API_URL, PEER_API_TIMEOUT, CORS_ALLOW_ORIGINS, LOG_LEVEL, DATA_CACHE_TTL_SECONDS

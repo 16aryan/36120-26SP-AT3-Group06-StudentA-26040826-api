@@ -1,29 +1,29 @@
 FROM python:3.12-slim
 
-# Prevent Python from writing .pyc and enable buffer-free logging
-ENV PYTHONDONTWRITEBYTECODE=1
-ENV PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PORT=8000
 
-WORKDIR /app
-
-# Install system dependencies if required
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl \
+# curl is used by the container health check
+RUN apt-get update && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Install python dependencies
+# Run as an unprivileged user
+RUN useradd --create-home --uid 10001 appuser
+WORKDIR /app
+
+# Install dependencies first so this layer is cached until requirements.txt changes
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install -r requirements.txt
 
-# Copy application artifacts and code
-COPY . .
+COPY --chown=appuser:appuser . .
+USER appuser
 
-# Default port
 EXPOSE 8000
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-  CMD curl -f http://localhost:8000/health || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD curl -fs "http://localhost:${PORT}/health" || exit 1
 
-# Start FastAPI using uvicorn
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Shell form so $PORT is expanded (Render injects it; defaults to 8000 locally)
+CMD uvicorn app.main:app --host 0.0.0.0 --port "${PORT}"
